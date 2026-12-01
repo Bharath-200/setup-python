@@ -1,0 +1,86 @@
+name: Reproduce issue 1394 - Windows ABI DLL discovery
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - codex/reproduce-1394-dll-discovery
+    paths:
+      - .github/workflows/reproduce-1394.yml
+      - repro/issue-1394/**
+
+permissions:
+  contents: read
+
+jobs:
+  reproduce:
+    name: Windows Python 3.15.2 (${{ matrix.setup }})
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        setup: [upstream-v7, fork-branch]
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Checkout reproduction branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python using upstream v7
+        if: matrix.setup == 'upstream-v7'
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.15.2'
+          architecture: x64
+
+      - name: Set up Python using this fork's action
+        if: matrix.setup == 'fork-branch'
+        uses: ./
+        with:
+          python-version: '3.15.2'
+          architecture: x64
+
+      - name: Install the reported extension and reproduction tools
+        run: >-
+          python -m pip install cryptography==50.0.2
+          pyinstaller==6.22.3 pefile==2024.8.26
+
+      - name: Locate DLLs and inspect the extension's dependencies
+        run: python repro/issue-1394/reproduce.py inspect
+
+      - name: Verify cryptography works before packaging
+        run: python repro/issue-1394/app.py
+
+      # A failure is evidence only when the log identifies the DLL load error.
+      # Keep going so the second build can test the proposed explanation.
+      - name: Baseline - build and run without a workaround
+        id: baseline
+        continue-on-error: true
+        run: python repro/issue-1394/reproduce.py bundle baseline
+
+      - name: Comparison - expose abi3t-compat to the bundler
+        id: comparison
+        run: python repro/issue-1394/reproduce.py bundle compat-path
+
+      - name: Write the observed results to the job summary
+        if: always()
+        env:
+          SETUP_SOURCE: ${{ matrix.setup }}
+          BASELINE_OUTCOME: ${{ steps.baseline.outcome }}
+          COMPARISON_OUTCOME: ${{ steps.comparison.outcome }}
+        run: python repro/issue-1394/reproduce.py report
+
+      - name: Upload diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        with:
+          name: issue-1394-${{ matrix.setup }}
+          path: |
+            repro-output/issue-1394/*.json
+            repro-output/issue-1394/*.md
+            repro-output/issue-1394/**/*.log
+            repro-output/issue-1394/**/warn-*.txt
+          if-no-files-found: warn
+          retention-days: 7
