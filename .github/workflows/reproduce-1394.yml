@@ -1,6 +1,7 @@
 name: Reproduce issue 1394 - Windows ABI DLL discovery
 
 on:
+  workflow_call:
   workflow_dispatch:
   push:
     branches:

@@ -12,9 +12,21 @@ on:
   schedule:
     - cron: 30 3 * * *
   workflow_dispatch:
+    inputs:
+      reproduce-1394:
+        description: Run only the Windows issue 1394 reproduction
+        type: boolean
+        default: false
 
 jobs:
+  reproduce-issue-1394:
+    if: github.event_name == 'workflow_dispatch' && inputs.reproduce-1394
+    permissions:
+      contents: read
+    uses: ./.github/workflows/reproduce-1394.yml
+
   setup-versions-via-mirror-input:
+    if: github.event_name != 'workflow_dispatch' || !inputs.reproduce-1394
     name: 'Setup via explicit mirror input: ${{ matrix.os }}'
     runs-on: ${{ matrix.os }}
     strategy:
@@ -41,6 +53,7 @@ jobs:
         run: python -c 'import sys; print(sys.version)'
 
   setup-versions-from-file:
+    if: github.event_name != 'workflow_dispatch' || !inputs.reproduce-1394
     name: Setup ${{ matrix.python }} ${{ matrix.os }} version file
     runs-on: ${{ matrix.os }}
     strategy:
@@ -105,6 +118,7 @@ jobs:
         run: python -c 'import math; print(math.factorial(5))'
 
   setup-versions-from-file-without-parameter:
+    if: github.event_name != 'workflow_dispatch' || !inputs.reproduce-1394
     name: Setup ${{ matrix.python }} ${{ matrix.os }} version file without parameter
     runs-on: ${{ matrix.os }}
     strategy:
@@ -155,6 +169,7 @@ jobs:
         run: python -c 'import math; print(math.factorial(5))'
 
   setup-versions-from-standard-pyproject-file:
+    if: github.event_name != 'workflow_dispatch' || !inputs.reproduce-1394
     name: Setup ${{ matrix.python }} ${{ matrix.os }} standard pyproject file
     runs-on: ${{ matrix.os }}
     strategy:
@@ -210,6 +225,7 @@ jobs:
         run: python -c 'import math; print(math.factorial(5))'
 
   setup-versions-from-poetry-pyproject-file:
+    if: github.event_name != 'workflow_dispatch' || !inputs.reproduce-1394
     name: Setup ${{ matrix.python }} ${{ matrix.os }} poetry pyproject file
     runs-on: ${{ matrix.os }}
     strategy:
@@ -265,6 +281,7 @@ jobs:
         run: python -c 'import math; print(math.factorial(5))'
 
   setup-versions-from-tool-versions-file:
+    if: github.event_name != 'workflow_dispatch' || !inputs.reproduce-1394
     name: Setup ${{ matrix.python }} ${{ matrix.os }} .tool-versions file
     runs-on: ${{ matrix.os }}
     strategy:
@@ -303,6 +320,7 @@ jobs:
           python-version-file: .tool-versions
 
   setup-versions-from-pipfile-with-python_version:
+    if: github.event_name != 'workflow_dispatch' || !inputs.reproduce-1394
     name: Setup ${{ matrix.python }} ${{ matrix.os }} Pipfile with python_version
     runs-on: ${{ matrix.os }}
     strategy:
@@ -356,6 +374,7 @@ jobs:
         run: python -c 'import math; print(math.factorial(5))'
 
   setup-versions-from-pipfile-with-python_full_version:
+    if: github.event_name != 'workflow_dispatch' || !inputs.reproduce-1394
     name: Setup ${{ matrix.python }} ${{ matrix.os }} Pipfile with python_full_version
     runs-on: ${{ matrix.os }}
     strategy:
@@ -409,6 +428,7 @@ jobs:
         run: python -c 'import math; print(math.factorial(5))'
 
   setup-pre-release-version-from-manifest:
+    if: github.event_name != 'workflow_dispatch' || !inputs.reproduce-1394
     name: Setup 3.16.0-alpha.1 ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     strategy:
@@ -452,6 +472,7 @@ jobs:
         run: python -c 'import math; print(math.factorial(5))'
 
   setup-dev-version:
+    if: github.event_name != 'workflow_dispatch' || !inputs.reproduce-1394
     name: Setup 3.15-dev ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     strategy:
@@ -489,6 +510,7 @@ jobs:
         run: python -c 'import math; print(math.factorial(5))'
 
   setup-prerelease-version:
+    if: github.event_name != 'workflow_dispatch' || !inputs.reproduce-1394
     name: Setup 3.16 ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     strategy:
@@ -527,6 +549,7 @@ jobs:
         run: python -c 'import math; print(math.factorial(5))'
 
   setup-versions-noenv:
+    if: github.event_name != 'workflow_dispatch' || !inputs.reproduce-1394
     name: Setup ${{ matrix.python }} ${{ matrix.os }} (noenv)
     runs-on: ${{ matrix.os }}
     strategy:
@@ -561,6 +584,7 @@ jobs:
         run: ${{ steps.setup-python.outputs.python-path }} -c 'import math; print(math.factorial(5))'
 
   check-latest:
+    if: github.event_name != 'workflow_dispatch' || !inputs.reproduce-1394
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -594,6 +618,7 @@ jobs:
         shell: pwsh
 
   setup-python-multiple-python-versions:
+    if: github.event_name != 'workflow_dispatch' || !inputs.reproduce-1394
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false

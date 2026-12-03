@@ -10,6 +10,11 @@ Push `codex/reproduce-1394-dll-discovery` to the fork. The workflow runs on that
 branch's pushes affecting this experiment. It also supports `workflow_dispatch`
 when GitHub makes that workflow available for manual dispatch.
 
+If GitHub has not registered the new workflow yet, dispatch the existing
+**Validate Python e2e** workflow on this branch with the boolean input
+`reproduce-1394: true`. This calls the reproduction workflow and skips its normal
+test matrix. The default input is false, preserving normal validation runs.
+
 The two Windows jobs compare `actions/setup-python@v7` with the action checked
 out from this branch (`uses: ./`). Each job:
 
