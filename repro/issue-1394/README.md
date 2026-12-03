@@ -6,6 +6,12 @@ application bundler. It does not change the action's installation code.
 
 ## Run on your fork
 
+GitHub Actions must be active on the fork. GitHub may pause a fork's workflows
+and show a banner saying they are not running due to the scale of Actions usage.
+If dispatch returns `Actions has been disabled for this repository`, a maintainer
+must re-enable workflows on the fork's Actions page. The API's repository
+permissions can report `enabled: true` while this separate pause remains active.
+
 Push `codex/reproduce-1394-dll-discovery` to the fork. The workflow runs on that
 branch's pushes affecting this experiment. It also supports `workflow_dispatch`
 when GitHub makes that workflow available for manual dispatch.
