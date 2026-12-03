@@ -1,0 +1,90 @@
+name: Reproduce issue 1243 - preserve PKG_CONFIG_PATH
+
+on:
+  push:
+    branches: [test-branch]
+    paths: [.github/workflows/reproduce-1243.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  reproduce:
+    name: '${{ matrix.os }} / update-environment=${{ matrix.update-environment }}'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        update-environment: [true, false]
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Check out the unchanged action
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set two custom pkg-config search directories
+        run: |
+          $directories = @(
+            (Join-Path $env:RUNNER_TEMP 'issue-1243-first'),
+            (Join-Path $env:RUNNER_TEMP 'issue-1243-second')
+          )
+          foreach ($directory in $directories) {
+            New-Item -ItemType Directory -Path $directory -Force | Out-Null
+          }
+          $before = $directories -join [IO.Path]::PathSeparator
+          "PKG_CONFIG_PATH=$before" >> $env:GITHUB_ENV
+          "ISSUE1243_BEFORE=$before" >> $env:GITHUB_ENV
+          Write-Output "Before setup-python: $before"
+
+      - name: Run this branch's action without changing its implementation
+        uses: ./
+        with:
+          python-version: '3.13'
+          update-environment: ${{ matrix.update-environment }}
+
+      - name: Assert that both custom directories survive
+        env:
+          UPDATE_ENVIRONMENT: ${{ matrix.update-environment }}
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          $separator = [regex]::Escape([string][IO.Path]::PathSeparator)
+          $before = $env:ISSUE1243_BEFORE
+          $after = $env:PKG_CONFIG_PATH
+          $expectedDirectories = @($before -split $separator)
+          $actualDirectories = @($after -split $separator)
+          $missing = @($expectedDirectories | Where-Object { $actualDirectories -cnotcontains $_ })
+
+          Write-Output "Runner: $env:RUNNER_OS / $env:RUNNER_ARCH / $env:RUNNER_ENVIRONMENT"
+          Write-Output "update-environment: $env:UPDATE_ENVIRONMENT"
+          Write-Output "Before: $before"
+          Write-Output "After:  $after"
+
+          @(
+            '# Issue #1243 reproduction',
+            '',
+            "Runner: $env:RUNNER_OS / $env:RUNNER_ARCH / $env:RUNNER_ENVIRONMENT",
+            "update-environment: $env:UPDATE_ENVIRONMENT",
+            '',
+            'Before:',
+            '```text',
+            $before,
+            '```',
+            'After:',
+            '```text',
+            $after,
+            '```'
+          ) >> $env:GITHUB_STEP_SUMMARY
+
+          if ($missing.Count -gt 0) {
+            "BUG REPRODUCED: custom directories were removed: $($missing -join ', ')" >> $env:GITHUB_STEP_SUMMARY
+            throw "Issue #1243 reproduced: existing PKG_CONFIG_PATH entries were lost: $($missing -join ', ')"
+          }
+          if ($env:UPDATE_ENVIRONMENT -eq 'false' -and $after -cne $before) {
+            throw 'The control failed: update-environment=false changed PKG_CONFIG_PATH.'
+          }
+          'PASS: both custom directories survived.' >> $env:GITHUB_STEP_SUMMARY
+          Write-Output 'PASS: both custom directories survived.'
