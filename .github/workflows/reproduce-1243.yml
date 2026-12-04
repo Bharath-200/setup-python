@@ -21,8 +21,6 @@ jobs:
         update-environment: [true, false]
     env:
       UPDATE_ENVIRONMENT: ${{ matrix.update-environment }}
-      RUNNER_ENVIRONMENT: ${{ runner.environment }}
-      STEP_DEBUG_ENABLED: ${{ runner.debug }}
     defaults:
       run:
         shell: pwsh
@@ -31,6 +29,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set two custom pkg-config search directories
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+          STEP_DEBUG_ENABLED: ${{ runner.debug }}
         run: |
           $outputDirectory = Join-Path $env:RUNNER_TEMP 'issue-1243-evidence'
           New-Item -ItemType Directory -Path $outputDirectory -Force | Out-Null
@@ -76,6 +77,8 @@ jobs:
         id: collect
         if: always()
         env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+          STEP_DEBUG_ENABLED: ${{ runner.debug }}
           SETUP_OUTCOME: ${{ steps.setup.outcome }}
           SELECTED_PYTHON: ${{ steps.setup.outputs.python-path }}
           SELECTED_VERSION: ${{ steps.setup.outputs.python-version }}
