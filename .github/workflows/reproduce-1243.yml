@@ -19,6 +19,10 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
         update-environment: [true, false]
+    env:
+      UPDATE_ENVIRONMENT: ${{ matrix.update-environment }}
+      RUNNER_ENVIRONMENT: ${{ runner.environment }}
+      STEP_DEBUG_ENABLED: ${{ runner.debug }}
     defaults:
       run:
         shell: pwsh
@@ -28,6 +32,8 @@ jobs:
 
       - name: Set two custom pkg-config search directories
         run: |
+          $outputDirectory = Join-Path $env:RUNNER_TEMP 'issue-1243-evidence'
+          New-Item -ItemType Directory -Path $outputDirectory -Force | Out-Null
           $directories = @(
             (Join-Path $env:RUNNER_TEMP 'issue-1243-first'),
             (Join-Path $env:RUNNER_TEMP 'issue-1243-second')
@@ -38,53 +44,145 @@ jobs:
           $before = $directories -join [IO.Path]::PathSeparator
           "PKG_CONFIG_PATH=$before" >> $env:GITHUB_ENV
           "ISSUE1243_BEFORE=$before" >> $env:GITHUB_ENV
-          Write-Output "Before setup-python: $before"
+          $snapshot = [ordered]@{
+            run_id = $env:GITHUB_RUN_ID
+            run_attempt = $env:GITHUB_RUN_ATTEMPT
+            commit = $env:GITHUB_SHA
+            runner_os = $env:RUNNER_OS
+            runner_arch = $env:RUNNER_ARCH
+            runner_environment = $env:RUNNER_ENVIRONMENT
+            update_environment = $env:UPDATE_ENVIRONMENT
+            debug_enabled = $env:STEP_DEBUG_ENABLED -eq '1'
+            path_separator = [string][IO.Path]::PathSeparator
+            pkg_config_path = $before
+            custom_directories = $directories
+          }
+          $snapshot | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $outputDirectory 'before.json')
+          @(
+            "Runner: $env:RUNNER_OS / $env:RUNNER_ARCH / $env:RUNNER_ENVIRONMENT",
+            "Commit: $env:GITHUB_SHA",
+            "Debug enabled: $($snapshot.debug_enabled)",
+            "Before setup-python: $before"
+          ) | Tee-Object -FilePath (Join-Path $outputDirectory 'before.txt')
 
       - name: Run this branch's action without changing its implementation
+        id: setup
         uses: ./
         with:
           python-version: '3.13'
           update-environment: ${{ matrix.update-environment }}
 
-      - name: Assert that both custom directories survive
+      - name: Collect the before and after evidence
+        id: collect
+        if: always()
         env:
-          UPDATE_ENVIRONMENT: ${{ matrix.update-environment }}
-          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+          SETUP_OUTCOME: ${{ steps.setup.outcome }}
+          SELECTED_PYTHON: ${{ steps.setup.outputs.python-path }}
+          SELECTED_VERSION: ${{ steps.setup.outputs.python-version }}
         run: |
-          $separator = [regex]::Escape([string][IO.Path]::PathSeparator)
-          $before = $env:ISSUE1243_BEFORE
-          $after = $env:PKG_CONFIG_PATH
-          $expectedDirectories = @($before -split $separator)
-          $actualDirectories = @($after -split $separator)
-          $missing = @($expectedDirectories | Where-Object { $actualDirectories -cnotcontains $_ })
+          $outputDirectory = Join-Path $env:RUNNER_TEMP 'issue-1243-evidence'
+          New-Item -ItemType Directory -Path $outputDirectory -Force | Out-Null
+          Start-Transcript -Path (Join-Path $outputDirectory 'diagnostics.log') | Out-Null
+          try {
+            $separator = [regex]::Escape([string][IO.Path]::PathSeparator)
+            $before = $env:ISSUE1243_BEFORE
+            $after = $env:PKG_CONFIG_PATH
+            $beforeFile = Join-Path $outputDirectory 'before.json'
+            $expectedDirectories = @()
+            if (Test-Path -LiteralPath $beforeFile) {
+              $expectedDirectories = @((Get-Content -Raw $beforeFile | ConvertFrom-Json).custom_directories)
+            }
+            $actualDirectories = @($after -split $separator)
+            $missing = @($expectedDirectories | Where-Object { $actualDirectories -cnotcontains $_ })
+            $status = 'inconclusive'
+            if ($env:SETUP_OUTCOME -eq 'success' -and $expectedDirectories.Count -eq 2) {
+              if ($env:UPDATE_ENVIRONMENT -eq 'false') {
+                $status = if ($after -ceq $before) { 'control-passed' } else { 'control-failed' }
+              } elseif ($missing.Count -gt 0) {
+                $status = 'bug-reproduced'
+              } else {
+                $status = 'paths-preserved'
+              }
+            }
 
-          Write-Output "Runner: $env:RUNNER_OS / $env:RUNNER_ARCH / $env:RUNNER_ENVIRONMENT"
-          Write-Output "update-environment: $env:UPDATE_ENVIRONMENT"
-          Write-Output "Before: $before"
-          Write-Output "After:  $after"
+            $result = [ordered]@{
+              status = $status
+              setup_outcome = $env:SETUP_OUTCOME
+              run_id = $env:GITHUB_RUN_ID
+              run_attempt = $env:GITHUB_RUN_ATTEMPT
+              commit = $env:GITHUB_SHA
+              runner_os = $env:RUNNER_OS
+              runner_arch = $env:RUNNER_ARCH
+              runner_environment = $env:RUNNER_ENVIRONMENT
+              update_environment = $env:UPDATE_ENVIRONMENT
+              debug_enabled = $env:STEP_DEBUG_ENABLED -eq '1'
+              selected_python = $env:SELECTED_PYTHON
+              selected_version = $env:SELECTED_VERSION
+              before = $before
+              after = $after
+              missing_directories = $missing
+            }
+            $result | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $outputDirectory 'result.json')
 
-          @(
-            '# Issue #1243 reproduction',
-            '',
-            "Runner: $env:RUNNER_OS / $env:RUNNER_ARCH / $env:RUNNER_ENVIRONMENT",
-            "update-environment: $env:UPDATE_ENVIRONMENT",
-            '',
-            'Before:',
-            '```text',
-            $before,
-            '```',
-            'After:',
-            '```text',
-            $after,
-            '```'
-          ) >> $env:GITHUB_STEP_SUMMARY
+            Write-Output "Runner: $env:RUNNER_OS / $env:RUNNER_ARCH / $env:RUNNER_ENVIRONMENT"
+            Write-Output "update-environment: $env:UPDATE_ENVIRONMENT"
+            Write-Output "Python setup: $env:SETUP_OUTCOME"
+            Write-Output "Selected Python: $env:SELECTED_PYTHON ($env:SELECTED_VERSION)"
+            Write-Output "Before: $before"
+            Write-Output "After:  $after"
+            Write-Output "Missing directories: $($missing -join ', ')"
+            Write-Output "Result: $status"
 
-          if ($missing.Count -gt 0) {
-            "BUG REPRODUCED: custom directories were removed: $($missing -join ', ')" >> $env:GITHUB_STEP_SUMMARY
-            throw "Issue #1243 reproduced: existing PKG_CONFIG_PATH entries were lost: $($missing -join ', ')"
+            $summary = @(
+              '# Issue #1243 reproduction',
+              '',
+              "Runner: $env:RUNNER_OS / $env:RUNNER_ARCH / $env:RUNNER_ENVIRONMENT",
+              "update-environment: $env:UPDATE_ENVIRONMENT",
+              "Python setup: $env:SETUP_OUTCOME",
+              "Selected version: $env:SELECTED_VERSION",
+              "Result: $status",
+              '',
+              'Before:',
+              '```text',
+              $before,
+              '```',
+              'After:',
+              '```text',
+              $after,
+              '```',
+              '',
+              "Missing directories: $($missing -join ', ')",
+              '',
+              'The enabled-update assertion is expected to fail while issue #1243 exists.',
+              'A failed Python setup is inconclusive, not proof of the bug.'
+            )
+            $summary | Set-Content (Join-Path $outputDirectory 'summary.md')
+            $summary >> $env:GITHUB_STEP_SUMMARY
+          } finally {
+            Stop-Transcript | Out-Null
           }
-          if ($env:UPDATE_ENVIRONMENT -eq 'false' -and $after -cne $before) {
+
+      - name: Assert that both custom directories survive
+        if: always() && steps.collect.outcome == 'success'
+        run: |
+          $resultFile = Join-Path $env:RUNNER_TEMP 'issue-1243-evidence/result.json'
+          $result = Get-Content -Raw $resultFile | ConvertFrom-Json
+          if ($result.status -eq 'inconclusive') {
+            throw 'Reproduction inconclusive: inspect setup and evidence logs.'
+          }
+          if ($result.status -eq 'bug-reproduced') {
+            throw "Issue #1243 reproduced: existing PKG_CONFIG_PATH entries were lost: $($result.missing_directories -join ', ')"
+          }
+          if ($result.status -eq 'control-failed') {
             throw 'The control failed: update-environment=false changed PKG_CONFIG_PATH.'
           }
-          'PASS: both custom directories survived.' >> $env:GITHUB_STEP_SUMMARY
           Write-Output 'PASS: both custom directories survived.'
+
+      - name: Upload logs and reproduction evidence
+        if: always()
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        with:
+          name: issue-1243-${{ matrix.os }}-update-${{ matrix.update-environment }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/issue-1243-evidence/
+          if-no-files-found: error
+          retention-days: 7
